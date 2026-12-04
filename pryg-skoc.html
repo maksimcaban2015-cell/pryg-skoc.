@@ -1,0 +1,526 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Прыг-Скок — мини-игра</title>
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101827;color:#f4f7ff;font-family:system-ui,Arial;display:grid;place-items:center;min-height:100vh}
+.wrap{width:min(94vw,440px);text-align:center}.top{display:flex;justify-content:space-between;align-items:center;margin:8px 2px 12px}
+h1{font-size:22px;margin:0}.stat{font-weight:700;color:#a8c7ff}
+canvas{width:100%;height:auto;display:block;border:2px solid #40516d;border-radius:18px;background:#dff6ff;touch-action:none;box-shadow:0 14px 40px #0007}
+.controls{display:flex;gap:8px;justify-content:center;margin:12px 0}.controls button,.skin{border:1px solid #52647e;background:#202d42;color:white;border-radius:12px;padding:10px 13px;font-weight:700}
+.controls button:active{transform:scale(.96)}.skins{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin:10px 0}.skin{cursor:pointer;opacity:.65}.skin.active{opacity:1;border:2px solid #8bd3ff;background:#294568}
+ .hint{font-size:12px;color:#aab7cc;margin:8px}
+.menu-nav{display:flex;gap:7px;justify-content:center;flex-wrap:wrap;margin:12px 0}
+.menu-nav button,.panel-head button,.menu-panel .action{border:1px solid #52647e;background:#263852;color:#fff;border-radius:11px;padding:10px 12px;font-weight:700;cursor:pointer}
+.menu-panel{background:#1b2940;border:1px solid #536783;border-radius:14px;padding:12px;margin:10px 0;text-align:left;box-shadow:0 8px 24px #0005}
+.menu-panel[hidden]{display:none}
+.panel-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;font-size:17px}
+.panel-head button{padding:6px 10px}
+.menu-item{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:9px 0;border-top:1px solid #40516d}
+.menu-item small{display:block;color:#b9c6d9;margin-top:3px}
+.menu-panel .action{padding:8px 10px;white-space:nowrap}
+.menu-panel .action:disabled{opacity:.45;cursor:default}
+.menu-note{font-size:13px;color:#c3d0e2;line-height:1.45}
+.setting-row{display:flex;justify-content:space-between;align-items:center;padding:10px 0;border-top:1px solid #40516d}
+.overlay{position:relative}.message{position:absolute;inset:0;display:grid;place-content:center;background:#0c1b2b99;border-radius:18px;padding:20px}.message strong{font-size:26px}.message button{margin-top:12px;padding:12px;border:0;border-radius:12px;background:#8be0ff;color:#102235;font-weight:900;font-size:16px}
+
+.game-menu{position:absolute;z-index:6;left:8px;right:8px;bottom:8px;margin:0;gap:5px}
+.game-menu button{flex:1;min-width:0;padding:9px 5px;font-size:12px;background:#172a43ee;border-color:#b7d8ee}
+.preview-box{display:flex;justify-content:center;align-items:center;min-height:105px;margin:4px 0 12px;border:1px solid #52647e;border-radius:12px;background:linear-gradient(135deg,#263b58,#17263d)}.preview-box canvas{width:150px;height:100px;border:0;border-radius:0;box-shadow:none;background:transparent}
+.game-panel{position:absolute;z-index:7;left:8px;right:8px;bottom:58px;margin:0;max-height:68%;overflow-y:auto;background:#14243aF5;backdrop-filter:blur(5px)}
+.message{z-index:4}
+</style>
+</head>
+<body>
+<div class="wrap">
+ <div class="top"><h1>Прыг-Скок</h1><div class="stat">Счёт: <span id="score">0</span> · Рекорд: <span id="best">0</span></div></div>
+ <div class="overlay" style="position:relative">
+  <div id="hud" style="position:absolute;z-index:2;top:12px;left:12px;right:12px;display:flex;justify-content:space-between;pointer-events:none;color:#17334a;font-weight:900;font-size:17px;text-shadow:0 1px 2px #fff;background:#ffffff99;border-radius:10px;padding:7px 10px"><span>СЧЁТ: <span id="screenScore">0</span></span><span>РЕКОРД: <span id="screenBest">0</span></span></div>
+  <canvas id="game" width="400" height="620" tabindex="0" aria-label="Игровое поле. Управление стрелками или A и D"></canvas>
+  <div class="message" id="screen"><strong>Готов прыгать?</strong><div>Прыгай выше, не падай вниз!</div><button id="start">Играть</button></div>
+  <nav class="menu-nav game-menu">
+   <button data-tab="shop">🛒 Магазин</button>
+   <button data-tab="inventory">🎒 Инвентарь</button>
+   <button data-tab="settings">⚙️ Настройки</button><button data-tab="two">👥 Мультиплеер</button>
+  </nav>
+  <section id="menuPanel" class="menu-panel game-panel" hidden>
+   <div class="panel-head"><b id="panelTitle">Магазин</b><button id="closeMenu" aria-label="Закрыть">✕</button></div>
+   <div id="panelContent"></div>
+  </section>
+ </div>
+ <div class="controls">
+  <button id="left">◀ Влево</button><button id="right">Вправо ▶</button>
+ </div>
+ <div class="hint">Управление: ← → или A / D. Прыжок происходит автоматически.</div>
+</div>
+<script>
+(()=>{
+const canvas=document.getElementById('game'),ctx=canvas.getContext('2d');
+const W=canvas.width,H=canvas.height,scoreEl=document.getElementById('score'),bestEl=document.getElementById('best');
+const screenScore=document.getElementById('screenScore'),screenBest=document.getElementById('screenBest');
+const screen=document.getElementById('screen');
+const skins=[
+ {name:'Мятный',body:'#45d6a2',face:'#143c39',cost:0},
+ {name:'Космос',body:'#8b7cff',face:'#241c58',cost:100},
+ {name:'Огонёк',body:'#ff815c',face:'#642b24',cost:250},
+ {name:'Лимон',body:'#ffe16a',face:'#5a4a12',cost:450},
+ {name:'Лёд',body:'#7bdcff',face:'#16465d',cost:700}
+];
+// Фоны покупаются за монеты и сохраняются между запусками.
+const backgrounds=[
+ {name:'Небо',cost:0,top:'#8edcff',bottom:'#f2fcff',kind:'sky'},
+ {name:'Космос',cost:120,top:'#100d36',bottom:'#39236f',kind:'space'},
+ {name:'Лес',cost:180,top:'#164b3c',bottom:'#91c96b',kind:'forest'},
+ {name:'Закат',cost:250,top:'#ff9b70',bottom:'#654b91',kind:'sunset'},
+ {name:'Лёд',cost:320,top:'#b5f1ff',bottom:'#397db5',kind:'ice'}
+];
+const camouflages=[
+{name:'Лесной',cost:0,colors:['#285b35','#789447','#443528']},
+{name:'Небесный',cost:750,colors:['#55c7e8','#e4faff','#287eaf']},
+{name:'Космический',cost:900,colors:['#7046b8','#d36de8','#25204e']},
+{name:'Ледяной',cost:1200,colors:['#9beaff','#efffff','#438ebd']},
+{name:'Огненный',cost:1500,colors:['#f05a32','#ffbd43','#7d2430']},
+{name:'Золотой',cost:2500,colors:['#d59a24','#ffe27a','#8d5d17']},
+{name:'Неоновый',cost:3000,colors:['#36f0c5','#e44cff','#3046a8']}
+];
+let selectedCamouflage=+(localStorage.getItem('pj_camo_selected')||0);
+let unlockedCamouflages=JSON.parse(localStorage.getItem('pj_camo_unlock')||'[0]');
+if(!unlockedCamouflages.includes(0))unlockedCamouflages.unshift(0);
+if(!unlockedCamouflages.includes(selectedCamouflage))selectedCamouflage=0;
+let selected=+(localStorage.getItem('pj_skin_selected')||0),unlocked=JSON.parse(localStorage.getItem('pj_unlock')||'[0]'),best=+(localStorage.getItem('pj_best')||0);
+let unlockedBackgrounds=JSON.parse(localStorage.getItem('pj_bg_unlock')||'[0]');
+let selectedBackground=+(localStorage.getItem('pj_bg_selected')||0);
+if(!unlockedBackgrounds.includes(0))unlockedBackgrounds.unshift(0);
+if(!unlockedBackgrounds.includes(selectedBackground))selectedBackground=0;
+let coins=+(localStorage.getItem('pj_coins')||'0'),soundOn=localStorage.getItem('pj_sound')!=='off',menuOpen=false;
+bestEl.textContent=best;screenBest.textContent=best;
+let player=null,platforms=[],camera=0,score=0,alive=false,keys={},last=0,worldTop=0;
+function renderSkins(){
+ const el=document.getElementById('skins');el.innerHTML='';
+ skins.forEach((s,i)=>{let b=document.createElement('button');b.className='skin'+(i===selected?' active':'');
+ b.textContent=(unlocked.includes(i)?'✓ ':'🔒 ')+s.name;
+ b.onclick=()=>{if(unlocked.includes(i)){selected=i;renderSkins()}else if(best>=s.cost){best-=s.cost;bestEl.textContent=best;unlocked.push(i);localStorage.setItem('pj_unlock',JSON.stringify(unlocked));localStorage.setItem('pj_best',best);selected=i;renderSkins()}else{b.textContent='Нужно '+s.cost+' очков'}};
+ el.appendChild(b)});
+}
+function reset(){
+ twoMode=false;player={x:W/2,y:H-115,vx:0,vy:-8.5,r:18,bounce:0};camera=0;score=0;worldTop=0;platforms=[];
+ platforms.push({x:W/2-48,y:H-55,w:96,h:12,type:0});
+ for(let y=H-130;y>-H;y-=65+Math.random()*28)addPlatform(y);
+ scoreEl.textContent=0;screenScore.textContent=0;screenBest.textContent=best;alive=true;screen.style.display='none';last=0;requestAnimationFrame(loop);
+}
+function addPlatform(y){let w=55+Math.random()*35;platforms.push({x:Math.random()*(W-w),y,w,h:11,type:Math.random()<.12?1:0})}
+function drawPlayer(){
+ const s=skins[selected], t=performance.now()/115;
+ ctx.save();ctx.translate(player.x,player.y-camera);
+ // В полёте герой слегка вытягивается вверх, наклоняется по направлению движения
+ // и машет руками и ногами; при приземлении сохраняется отдельное сжатие.
+ const squash=player.bounce||0;
+ const rising=player.vy<0;
+ const flight=Math.min(1,Math.abs(player.vy)/10);
+ const flutter=Math.sin(t);
+ const lean=Math.max(-0.22,Math.min(0.22,player.vx*0.045));
+ ctx.rotate(lean);
+ const sx=1+0.18*squash-0.035*flight;
+ const sy=1-0.22*squash+0.09*flight*(rising?1:-0.35);
+
+ // Руки — заметно разведены в стороны и слегка колышутся во время полёта.
+ ctx.strokeStyle=s.body;ctx.lineWidth=6;ctx.lineCap='round';
+ ctx.beginPath();
+ ctx.moveTo(-12,-7);ctx.quadraticCurveTo(-22-flutter*2,-12+flutter*3,-25-flutter*3,-18+flutter*2);
+ ctx.moveTo(12,-7);ctx.quadraticCurveTo(22+flutter*2,-12-flutter*3,25+flutter*3,-18-flutter*2);
+ ctx.stroke();
+
+ ctx.scale(sx,sy);
+ const camo=camouflages[selectedCamouflage]||camouflages[0],phase=performance.now()/650;
+  ctx.save();ctx.beginPath();ctx.ellipse(0,0,18,21,0,0,Math.PI*2);ctx.clip();
+  ctx.fillStyle=s.body;ctx.fillRect(-20,-23,40,46);
+  for(let n=0;n<13;n++){const x=-20+((n*17+Math.sin(phase+n)*8+40)%40),y=-22+((n*23+Math.cos(phase*.8+n*1.7)*7+44)%44);ctx.fillStyle=camo.colors[n%camo.colors.length];ctx.beginPath();ctx.ellipse(x,y,4+(n%3)*2,2.5+(n%2)*2,phase*.35+n,0,Math.PI*2);ctx.fill()}
+  ctx.restore();
+ ctx.fillStyle=s.face;ctx.beginPath();ctx.arc(-6,-3,2.2,0,7);ctx.arc(6,-3,2.2,0,7);ctx.fill();
+ ctx.strokeStyle=s.face;ctx.lineWidth=2;ctx.beginPath();ctx.arc(0,4,5,.15,Math.PI-.15);ctx.stroke();
+
+ // Ножки отстают при подъёме и чуть поджимаются при падении.
+ ctx.strokeStyle=s.body;ctx.lineWidth=5;ctx.lineCap='round';
+ ctx.beginPath();
+ ctx.moveTo(-7,15);ctx.lineTo(-10-flutter*2,22+(rising?-2:2));
+ ctx.moveTo(7,15);ctx.lineTo(10+flutter*2,22+(rising?2:-2));
+ ctx.stroke();
+ ctx.fillStyle='#fff';ctx.beginPath();ctx.ellipse(-10-flutter*2,23+(rising?-2:2),6,3,0,0,7);ctx.ellipse(10+flutter*2,23+(rising?2:-2),6,3,0,0,7);ctx.fill();
+ ctx.restore();
+}
+function drawBackground(){
+ const bg=backgrounds[selectedBackground]||backgrounds[0];
+ const g=ctx.createLinearGradient(0,0,0,H);g.addColorStop(0,bg.top);g.addColorStop(1,bg.bottom);
+ ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
+ if(bg.kind==='sky'){
+  ctx.fillStyle='#ffffff99';
+  for(let i=0;i<7;i++){const x=(i*79+28)%W,y=(i*101+camera*.18)%H;ctx.beginPath();ctx.ellipse(x,y,22,7,0,0,Math.PI*2);ctx.ellipse(x+13,y-4,13,8,0,0,Math.PI*2);ctx.fill()}
+ }else if(bg.kind==='space'){
+  for(let i=0;i<75;i++){const x=(i*97+19)%W,y=(i*137+camera*.12)%H;ctx.fillStyle=i%5===0?'#ffe9a8':'#ffffffcc';ctx.beginPath();ctx.arc(x,y, i%7===0?2:1,0,Math.PI*2);ctx.fill()}
+  ctx.fillStyle='#d9c5ff';ctx.beginPath();ctx.arc(322,105,34,0,Math.PI*2);ctx.fill();ctx.fillStyle='#39236f';ctx.beginPath();ctx.arc(310,94,31,0,Math.PI*2);ctx.fill();
+ }else if(bg.kind==='forest'){
+  for(let i=0;i<9;i++){const x=i*53-12,y=(i*83+camera*.16)%H;ctx.fillStyle=i%2?'#174b38':'#236447';ctx.beginPath();ctx.moveTo(x,y+45);ctx.lineTo(x+25,y-8);ctx.lineTo(x+50,y+45);ctx.fill();ctx.fillRect(x+21,y+40,8,18)}
+  ctx.fillStyle='#d7f5a0aa';ctx.beginPath();ctx.arc(70,90,25,0,Math.PI*2);ctx.fill();
+ }else if(bg.kind==='sunset'){
+  const sunY=135;ctx.fillStyle='#ffe5a0';ctx.beginPath();ctx.arc(300,sunY,48,0,Math.PI*2);ctx.fill();
+  ctx.fillStyle='#ffffff35';for(let i=0;i<5;i++)ctx.fillRect(0,300+i*48,W,3);
+ }else if(bg.kind==='ice'){
+  ctx.fillStyle='#ffffff55';for(let i=0;i<11;i++){const x=(i*61+13)%W,y=(i*109+camera*.2)%H;ctx.beginPath();ctx.moveTo(x,y-13);ctx.lineTo(x+8,y);ctx.lineTo(x,y+13);ctx.lineTo(x-8,y);ctx.closePath();ctx.fill()}
+  ctx.fillStyle='#eaffff99';ctx.beginPath();ctx.moveTo(0,H);ctx.lineTo(0,H-70);ctx.lineTo(55,H);ctx.fill();ctx.beginPath();ctx.moveTo(W,H);ctx.lineTo(W,H-105);ctx.lineTo(W-75,H);ctx.fill();
+ }
+}
+function draw(){
+ ctx.clearRect(0,0,W,H);
+ drawBackground();
+ platforms.forEach(p=>{
+  const py=p.y-camera;
+  if(p.type){
+   const bg=backgrounds[selectedBackground]||backgrounds[0];
+   const palette={sky:['#35bde8','#167da9','#e8fbff'],space:['#a78bfa','#5426a8','#f5d0fe'],forest:['#55b85d','#205c37','#d5f5a2'],sunset:['#ff9a45','#bd3f39','#ffe5a0'],ice:['#8beaff','#267eb5','#f1ffff']}[bg.kind]||['#35bde8','#167da9','#e8fbff'];
+   const [main,dark,light]=palette,cx=p.x+p.w/2,top=py-13+(p.springAnim||0)*5,phase=performance.now()/170;
+   ctx.fillStyle=light;ctx.fillRect(cx-3,top+7,6,10);ctx.strokeStyle=dark;ctx.lineWidth=4;ctx.lineCap='round';ctx.beginPath();ctx.moveTo(cx-7,top+13);
+   for(let j=0;j<4;j++)ctx.lineTo(cx+(j%2===0?7:-7),top+13+j*3);ctx.stroke();
+   ctx.save();ctx.beginPath();ctx.roundRect(p.x,top,p.w,8,4);ctx.clip();ctx.fillStyle=main;ctx.fillRect(p.x,top,p.w,8);ctx.fillStyle=light;
+   if(bg.kind==='space'||bg.kind==='ice'){for(let x=p.x+7+(phase%12);x<p.x+p.w;x+=18){ctx.beginPath();ctx.arc(x,top+3+((Math.floor(x)+Math.floor(phase))%3),1.6,0,Math.PI*2);ctx.fill()}}
+   else if(bg.kind==='forest'){for(let x=p.x+7;x<p.x+p.w;x+=17){ctx.beginPath();ctx.ellipse(x,top+4,3,1.7,phase*.1,0,Math.PI*2);ctx.fill()}}
+   else if(bg.kind==='sunset'){ctx.strokeStyle=light;ctx.lineWidth=1.5;for(let x=p.x-8+(phase%14);x<p.x+p.w+8;x+=14){ctx.beginPath();ctx.moveTo(x,top+7);ctx.quadraticCurveTo(x+5,top-1,x+10,top+7);ctx.stroke()}}
+   else{for(let x=p.x+8+(phase%8);x<p.x+p.w;x+=22){ctx.beginPath();ctx.arc(x,top+4,2.5,0,Math.PI*2);ctx.fill()}}
+   ctx.restore();ctx.fillStyle='#ffffff99';ctx.fillRect(p.x+5,top+1,p.w-10,1.5);
+  }else{
+   ctx.fillStyle='#43b77a';ctx.beginPath();ctx.roundRect(p.x,py,p.w,p.h,6);ctx.fill();
+   ctx.fillStyle='#ffffff66';ctx.fillRect(p.x+5,py+2,p.w-10,2);
+  }
+ });
+ if(player)drawPlayer();
+}
+let twoMode=false,botsMode=false,twoPlayers=[],twoPlatforms=[],twoCameras=[],twoScores=[],twoAlive=[];
+let matchmakingTimer=null,matchmakingRemaining=60;
+let onlineMode=false,onlineIsHost=false,onlinePeer=null,onlineRoomCode='',onlineSlot=0;
+let onlineConnections={},onlineInputs=[{left:false,right:false},{left:false,right:false},{left:false,right:false},{left:false,right:false}];
+let onlineBots=[false,false,false,false],onlineStarted=false,onlineFrame=0,onlineCountdown=null;
+function cancelMatchmaking(){
+ if(matchmakingTimer!==null){clearInterval(matchmakingTimer);matchmakingTimer=null;}
+ if(onlineCountdown!==null){clearInterval(onlineCountdown);onlineCountdown=null;}
+}
+function makeRoomCode(){return Math.random().toString(36).slice(2,8).toUpperCase();}
+function onlineStatus(msg){
+ const el=document.getElementById('onlineRoomStatus');if(el)el.textContent=msg;
+}
+function sendOnlineAll(message){
+ Object.values(onlineConnections).forEach(c=>{try{if(c.open)c.send(message)}catch(e){}});
+}
+function closeOnline(){
+ cancelMatchmaking();
+ try{Object.values(onlineConnections).forEach(c=>c.close());}catch(e){}
+ onlineConnections={};
+ try{if(onlinePeer)onlinePeer.destroy()}catch(e){}
+ onlinePeer=null;onlineStarted=false;onlineMode=false;onlineIsHost=false;
+}
+function showOnlineRoomPanel(code,host){
+ const box=document.getElementById('onlineRoomPanel');if(!box)return;
+ box.innerHTML='<p class="menu-note"><b>'+(host?'Комната создана':'Подключение к комнате')+'</b></p>'+
+ (host?'<div style="font-size:24px;font-weight:900;letter-spacing:3px;text-align:center;padding:8px">'+code+'</div>':'')+
+ '<p class="menu-note">Код комнаты: <b>'+code+'</b><br>Игроков: <span id="onlinePlayerCount">1/4</span><br><span id="onlineRoomStatus">Подключаемся…</span></p>'+
+ '<button class="action" id="onlineCopyCode">Скопировать код</button> '+
+ (host?'<button class="action" id="onlineStartNow">Начать сейчас</button>':'')+
+ '<button class="action" id="onlineLeave">Отмена</button>';
+ document.getElementById('onlineCopyCode').onclick=()=>{if(navigator.clipboard)navigator.clipboard.writeText(code).then(()=>onlineStatus('Код скопирован. Отправь его друзьям.')).catch(()=>onlineStatus('Код комнаты: '+code));else onlineStatus('Код комнаты: '+code)};
+ document.getElementById('onlineLeave').onclick=()=>{closeOnline();openMenu('two')};
+ if(host)document.getElementById('onlineStartNow').onclick=()=>startOnlineGame(true);
+}
+function createOnlineRoom(){
+ closeOnline();
+ if(!window.Peer){onlineStatus('Не удалось загрузить PeerJS. Проверь подключение к интернету.');return}
+ onlineRoomCode=makeRoomCode();
+ const peerId='pj4-'+onlineRoomCode.toLowerCase();
+ showOnlineRoomPanel(onlineRoomCode,true);
+ onlineStatus('Создаём комнату…');
+ try{onlinePeer=new Peer(peerId)}catch(e){onlineStatus('Ошибка запуска PeerJS: '+e.message);return}
+ onlinePeer.on('open',()=>{onlineIsHost=true;onlineStatus('Комната открыта. Отправь код друзьям. Ждём игроков до 60 секунд…');startOnlineCountdown()});
+ onlinePeer.on('error',err=>onlineStatus('Ошибка соединения: '+(err.type||err.message||'неизвестно')+'. Попробуй создать комнату заново.'));
+ onlinePeer.on('connection',conn=>{
+  if(onlineStarted||Object.keys(onlineConnections).length>=3){try{conn.on('open',()=>conn.send({type:'full'}));setTimeout(()=>conn.close(),1000)}catch(e){}return}
+  const used=[0,...Object.keys(onlineConnections).map(Number)];
+  let slot=1;while(used.includes(slot)&&slot<4)slot++;
+  if(slot>3)return;
+  onlineConnections[slot]=conn;
+  conn.on('open',()=>{conn.send({type:'welcome',slot,code:onlineRoomCode});updateOnlineCount();onlineStatus('Подключился игрок '+(slot+1)+'. Ждём ещё…')});
+  conn.on('data',msg=>{if(msg&&msg.type==='input'&&Number.isInteger(slot)){onlineInputs[slot]={left:!!msg.left,right:!!msg.right}}});
+  conn.on('close',()=>{delete onlineConnections[slot];if(!onlineStarted)updateOnlineCount();else{onlineBots[slot]=true;onlineInputs[slot]={left:false,right:false}}});
+  conn.on('error',()=>{delete onlineConnections[slot];if(onlineStarted)onlineBots[slot]=true;updateOnlineCount()});
+ });
+}
+function updateOnlineCount(){
+ const n=1+Object.keys(onlineConnections).filter(k=>onlineConnections[k]&&onlineConnections[k].open).length;
+ const el=document.getElementById('onlinePlayerCount');if(el)el.textContent=n+'/4';
+ if(n===4&&!onlineStarted){onlineStatus('Все 4 игрока подключились! Начинаем…');startOnlineGame(false)}
+}
+function startOnlineCountdown(){
+ let left=60;onlineStatus('Ждём игроков: '+left+' секунд. Если не хватит — добавим ботов.');
+ onlineCountdown=setInterval(()=>{left--;const n=1+Object.keys(onlineConnections).filter(k=>onlineConnections[k]&&onlineConnections[k].open).length;onlineStatus('Подключено '+n+'/4 · осталось '+left+' сек.');
+  if(n===4){clearInterval(onlineCountdown);onlineCountdown=null;startOnlineGame(false)}
+  else if(left<=0){clearInterval(onlineCountdown);onlineCountdown=null;startOnlineGame(false)}
+ },1000);
+}
+function joinOnlineRoom(code){
+ closeOnline();code=(code||'').trim().toUpperCase();
+ if(!/^[A-Z0-9]{6}$/.test(code)){onlineStatus('Введи правильный код из 6 символов.');return}
+ if(!window.Peer){onlineStatus('Не удалось загрузить PeerJS. Проверь подключение к интернету.');return}
+ onlineRoomCode=code;showOnlineRoomPanel(code,false);onlineStatus('Подключаемся к комнате…');
+ try{onlinePeer=new Peer()}catch(e){onlineStatus('Ошибка запуска PeerJS: '+e.message);return}
+ onlinePeer.on('open',()=>{const conn=onlinePeer.connect('pj4-'+code.toLowerCase(),{reliable:true});onlineConnections.host=conn;
+  conn.on('open',()=>onlineStatus('Соединение установлено. Получаем место в игре…'));
+  conn.on('data',msg=>{
+   if(!msg)return;
+   if(msg.type==='welcome'){onlineSlot=msg.slot;onlineMode=true;onlineIsHost=false;onlineStatus('Подключён! Твоё место: игрок '+(onlineSlot+1)+'. Ждём начала игры.');}
+   else if(msg.type==='full'){onlineStatus('Комната уже заполнена или игра началась.');conn.close()}
+   else if(msg.type==='start'){onlineMode=true;onlineIsHost=false;onlineStarted=true;twoMode=true;onlineSlot=msg.slot;loadOnlineState(msg.state);menuOpen=false;menuPanel.hidden=true;screen.style.display='none';alive=true;last=0;requestAnimationFrame(loopTwo)}
+   else if(msg.type==='state'){loadOnlineState(msg.state)}
+   else if(msg.type==='end'){onlineMode=false;onlineStarted=false;alive=false;screen.style.display='grid';screen.innerHTML='<strong>'+msg.message+'</strong><div>Матч завершён</div><button id="onlineAgain">В меню</button>';document.getElementById('onlineAgain').onclick=()=>{closeOnline();openMenu('two')}}
+  });
+  conn.on('close',()=>{onlineStatus('Связь с комнатой потеряна.');if(onlineMode&&!onlineIsHost){alive=false;twoMode=false;onlineMode=false;screen.style.display='grid';screen.innerHTML='<strong>Связь потеряна</strong><div>Создатель комнаты отключился.</div><button id="onlineDisconnected">В меню</button>';const b=document.getElementById('onlineDisconnected');if(b)b.onclick=()=>{closeOnline();openMenu('two')}}});
+  conn.on('error',()=>onlineStatus('Не удалось подключиться. Проверь код и попробуй ещё раз.'));
+ });
+ onlinePeer.on('error',err=>onlineStatus('Ошибка PeerJS: '+(err.type||err.message||'соединение не удалось')));
+}
+function startOnlineGame(manual){
+ if(!onlineIsHost||onlineStarted)return;
+ cancelMatchmaking();onlineStarted=true;onlineMode=true;botsMode=false;twoMode=true;
+ onlineBots=[false,false,false,false];onlineInputs=[{left:false,right:false},{left:false,right:false},{left:false,right:false},{left:false,right:false}];
+ for(let i=1;i<4;i++)if(!onlineConnections[i]||!onlineConnections[i].open)onlineBots[i]=true;
+ initFourPlayerState();menuOpen=false;menuPanel.hidden=true;screen.style.display='none';alive=true;last=0;
+ const state=packOnlineState();
+ Object.entries(onlineConnections).forEach(([slot,c])=>{try{if(c.open)c.send({type:'start',slot:Number(slot),state})}catch(e){}});
+ requestAnimationFrame(loopTwo);
+}
+function initFourPlayerState(){
+ twoPlayers=[0,1,2,3].map(i=>({x:i*W/4+W/8,y:H-115,vx:0,vy:-8.5,r:18,bounce:0}));
+ twoPlatforms=[0,1,2,3].map(i=>[{x:i*W/4+W/8-30,y:H-55,w:60,h:12,type:0}]);
+ twoCameras=[0,0,0,0];twoScores=[0,0,0,0];twoAlive=[true,true,true,true];
+ for(let i=0;i<4;i++)for(let y=H-130;y>-H;y-=65+Math.random()*28){const lane=W/4,w=35+Math.random()*25;twoPlatforms[i].push({x:i*lane+Math.random()*(lane-w),y,w,h:11,type:Math.random()<.12?1:0})}
+ keys={left:false,right:false,p1left:false,p1right:false,p2left:false,p2right:false};
+}
+function packOnlineState(){return {players:twoPlayers,platforms:twoPlatforms,cameras:twoCameras,scores:twoScores,alive:twoAlive,bots:onlineBots}}
+function loadOnlineState(st){
+ if(!st)return;twoPlayers=st.players||twoPlayers;twoPlatforms=st.platforms||twoPlatforms;twoCameras=st.cameras||twoCameras;twoScores=st.scores||twoScores;twoAlive=st.alive||twoAlive;onlineBots=st.bots||onlineBots;
+}
+function sendOnlineInput(){
+ const c=onlineConnections.host;if(c&&c.open)try{c.send({type:'input',left:!!keys.left,right:!!keys.right})}catch(e){}
+}
+function renderFourPlayers(){
+ const saved={player,platforms,camera};
+ for(let i=0;i<4;i++){ctx.save();ctx.beginPath();ctx.rect(i*W/4,0,W/4,H);ctx.clip();player=twoPlayers[i];platforms=twoPlatforms[i];camera=twoCameras[i];draw();ctx.restore()}
+ player=saved.player;platforms=saved.platforms;camera=saved.camera;
+ ctx.fillStyle='#fff';for(let i=1;i<4;i++)ctx.fillRect(i*W/4-1,0,2,H);
+ ctx.fillStyle='#17334a';ctx.fillRect(0,0,W,30);ctx.fillStyle='#fff';ctx.font='bold 10px system-ui';ctx.textAlign='center';
+ for(let i=0;i<4;i++)ctx.fillText((onlineBots[i]?'БОТ ':'ИГРОК ')+(i+1)+': '+twoScores[i],i*W/4+W/8,19);
+ scoreEl.textContent=twoScores.map((v,i)=>'И'+(i+1)+' '+v).join(' · ');screenScore.textContent=scoreEl.textContent;
+}
+function resetBots(){closeOnline();resetTwo();botsMode=true;}
+function resetTwo(){
+ closeOnline();botsMode=false;twoMode=true;menuOpen=false;menuPanel.hidden=true;screen.style.display='none';
+ twoPlayers=[0,1].map(i=>({x:i*W/2+W/4,y:H-115,vx:0,vy:-8.5,r:18,bounce:0}));
+ twoPlatforms=[0,1].map(i=>[{x:i*W/2+W/4-42,y:H-55,w:84,h:12,type:0}]);twoCameras=[0,0];twoScores=[0,0];twoAlive=[true,true];
+ for(let i=0;i<2;i++)for(let y=H-130;y>-H;y-=65+Math.random()*28){const w=55+Math.random()*25;twoPlatforms[i].push({x:i*W/2+Math.random()*(W/2-w),y,w,h:11,type:Math.random()<.12?1:0})}
+ keys={left:false,right:false,p1left:false,p1right:false,p2left:false,p2right:false};alive=true;last=0;requestAnimationFrame(loopTwo);
+}
+function stepTwo(i,dt){
+ if(!twoAlive[i])return;const p=twoPlayers[i],l=i===0?keys.p1left:keys.p2left,r=i===0?keys.p1right:keys.p2right;
+ if((onlineMode&&onlineBots[i])||(i===1&&botsMode)){
+  let target=null; if(p.vy>0){for(const q of twoPlatforms[i])if(q.y>=p.y+8&&(!target||q.y<target.y))target=q;}
+  const desired=target?target.x+target.w/2:p.x;const diff=desired-p.x;const deadZone=5; p.vx=Math.abs(diff)<deadZone?0:Math.sign(diff)*Math.min(4.1,Math.abs(diff)*0.16);
+ }else if(onlineMode){const input=onlineIsHost?onlineInputs[i]:(i===onlineSlot?{left:keys.left,right:keys.right}:{left:false,right:false});p.vx=((input.right?1:0)-(input.left?1:0))*4.5;}else p.vx=((r?1:0)-(l?1:0))*4.5;
+ p.x+=p.vx*dt;const laneW=onlineMode?W/4:W/2,min=i*laneW+18,max=(i+1)*laneW-18;p.x=Math.max(min,Math.min(max,p.x));
+ const old=p.y;p.vy+=.27*dt;p.y+=p.vy*dt;
+ if(p.vy>0)for(const q of twoPlatforms[i])if(old+18<=q.y&&p.y+18>=q.y&&p.x>q.x-8&&p.x<q.x+q.w+8){p.vy=q.type?-15.5:-9.2;p.bounce=q.type?1:.55;if(q.type)q.springAnim=1;break}
+ if(p.bounce>0)p.bounce=Math.max(0,p.bounce-.12*dt);twoPlatforms[i].forEach(q=>{if(q.springAnim>0)q.springAnim=Math.max(0,q.springAnim-.16*dt)});
+ const target=p.y-H*.42;if(target<twoCameras[i])twoCameras[i]=target;twoScores[i]=Math.max(twoScores[i],Math.floor(-twoCameras[i]/10));
+ twoPlatforms[i]=twoPlatforms[i].filter(q=>q.y-twoCameras[i]<H+30);
+ while(Math.min(...twoPlatforms[i].map(q=>q.y))>twoCameras[i]-100){const y=Math.min(...twoPlatforms[i].map(q=>q.y))-75-Math.random()*25,laneW=onlineMode?W/4:W/2,w=(onlineMode?35:55)+Math.random()*(onlineMode?25:25);twoPlatforms[i].push({x:i*laneW+Math.random()*(laneW-w),y,w,h:11,type:Math.random()<.12?1:0})}
+ if(p.y-twoCameras[i]>H+35)twoAlive[i]=false;
+}
+function loopTwo(t){
+ if(!alive||!twoMode)return;
+ if(menuOpen){last=t;requestAnimationFrame(loopTwo);return}
+ const dt=Math.min((t-last)/16.67||1,2);last=t;
+ if(onlineMode&&!onlineIsHost){
+  renderFourPlayers();requestAnimationFrame(loopTwo);return;
+ }
+ if(onlineMode){
+  onlineInputs[0]={left:!!keys.left,right:!!keys.right};
+  for(let i=0;i<4;i++)stepTwo(i,dt);
+  renderFourPlayers();
+  if(++onlineFrame%3===0)sendOnlineAll({type:'state',state:packOnlineState()});
+  const aliveSlots=twoAlive.map((v,i)=>v?i:-1).filter(i=>i>=0);
+  if(aliveSlots.length<=1){
+   alive=false;twoMode=false;onlineStarted=false;
+   const winner=aliveSlots.length?((onlineBots[aliveSlots[0]]?'Бот':'Игрок '+(aliveSlots[0]+1))+' победил!'):'Ничья!';
+   sendOnlineAll({type:'end',message:winner});
+   screen.style.display='grid';screen.innerHTML='<strong>'+winner+'</strong><div>Матч завершён</div><button id="onlineAgain">В меню</button>';
+   document.getElementById('onlineAgain').onclick=()=>{closeOnline();openMenu('two')};return;
+  }
+  requestAnimationFrame(loopTwo);return;
+ }
+ stepTwo(0,dt);stepTwo(1,dt);
+ const saved={player,platforms,camera};
+ for(let i=0;i<2;i++){ctx.save();ctx.beginPath();ctx.rect(i*W/2,0,W/2,H);ctx.clip();player=twoPlayers[i];platforms=twoPlatforms[i];camera=twoCameras[i];draw();ctx.restore()}
+ player=saved.player;platforms=saved.platforms;camera=saved.camera;
+ ctx.fillStyle='#fff';ctx.fillRect(W/2-1,0,2,H);ctx.fillStyle='#17334a';ctx.fillRect(0,0,W,30);ctx.fillStyle='#fff';ctx.font='bold 13px system-ui';ctx.textAlign='center';ctx.fillText('ТЫ: '+twoScores[0],W*.25,20);ctx.fillText((botsMode?'БОТ':'ИГРОК 2')+': '+twoScores[1],W*.75,20);
+ scoreEl.textContent=twoScores[0]+' : '+twoScores[1];screenScore.textContent=scoreEl.textContent;
+ if(!twoAlive[0]||!twoAlive[1]){alive=false;twoMode=false;let win;if(!twoAlive[0]&&twoAlive[1])win=botsMode?'Бот победил!':'Игрок 2 победил!';else if(twoAlive[0]&&!twoAlive[1])win='Ты победил!';else win=twoScores[0]===twoScores[1]?'Ничья!':twoScores[0]>twoScores[1]?'Ты победил!':(botsMode?'Бот победил!':'Победил игрок 2!');screen.style.display='grid';screen.innerHTML='<strong>'+win+'</strong><div>Ты: '+twoScores[0]+' · '+(botsMode?'Бот':'Игрок 2')+': '+twoScores[1]+'</div><button id="againTwo">Ещё раз</button>';document.getElementById('againTwo').onclick=botsMode?resetBots:resetTwo;return}
+ requestAnimationFrame(loopTwo);
+}
+
+function loop(t){
+ if(!alive)return;
+ if(menuOpen){last=t;requestAnimationFrame(loop);return}
+ let dt=Math.min((t-last)/16.67||1,2);last=t;
+ let dir=(keys.right?1:0)-(keys.left?1:0);
+ player.vx=dir*4.5;player.x+=player.vx*dt;
+ if(player.x<-20)player.x=W+20;if(player.x>W+20)player.x=-20;
+ let oldY=player.y;player.vy+=.27*dt;player.y+=player.vy*dt;
+ if(player.vy>0){
+  for(const p of platforms){
+   let py=p.y;
+   if(oldY+18<=py&&player.y+18>=py&&player.x>p.x-8&&player.x<p.x+p.w+8){
+    if(p.type){
+     player.vy=-15.5;             // усиленный отскок от пружины
+     player.bounce=1;              // сжатие персонажа в момент удара
+     p.springAnim=1;               // пружина визуально сжимается
+    }else{
+     player.vy=-9.2;
+     player.bounce=0.55;
+    }
+    break;
+   }
+  }
+ }
+ if(player.bounce>0)player.bounce=Math.max(0,player.bounce-0.12*dt);
+ platforms.forEach(p=>{if(p.springAnim>0)p.springAnim=Math.max(0,p.springAnim-0.16*dt)});
+ // Камера следует только вверх: при падении camera никогда не увеличивается.
+ const targetCamera=player.y-H*.42;
+ if(targetCamera<camera)camera=targetCamera;
+ score=Math.max(score,Math.floor(-camera/10));scoreEl.textContent=score;screenScore.textContent=score;screenBest.textContent=best;
+ if(score>best){best=score;bestEl.textContent=best;screenBest.textContent=best;localStorage.setItem('pj_best',best)}
+ platforms=platforms.filter(p=>p.y-camera<H+30);
+ while(Math.min(...platforms.map(p=>p.y))>camera-100)addPlatform(Math.min(...platforms.map(p=>p.y))-70-Math.random()*30);
+ if(player.y-camera>H+35){alive=false;coins+=score;localStorage.setItem('pj_coins',coins);screen.style.display='grid';screen.innerHTML='<strong>Ой! Ты упал</strong><div>Результат: '+score+'</div><div>Заработано монет: '+score+' 🪙</div><button id="again">Ещё раз</button>';document.getElementById('again').onclick=reset;return}
+ draw();requestAnimationFrame(loop);
+}
+document.getElementById('start').addEventListener('click',reset);
+document.getElementById('left').onpointerdown=()=>{keys.left=true;if(onlineMode&&!onlineIsHost)sendOnlineInput()};document.getElementById('left').onpointerup=()=>{keys.left=false;if(onlineMode&&!onlineIsHost)sendOnlineInput()};document.getElementById('left').onpointerleave=()=>{keys.left=false;if(onlineMode&&!onlineIsHost)sendOnlineInput()};
+document.getElementById('right').onpointerdown=()=>{keys.right=true;if(onlineMode&&!onlineIsHost)sendOnlineInput()};document.getElementById('right').onpointerup=()=>{keys.right=false;if(onlineMode&&!onlineIsHost)sendOnlineInput()};document.getElementById('right').onpointerleave=()=>{keys.right=false;if(onlineMode&&!onlineIsHost)sendOnlineInput()};
+// Клавиатурное управление работает даже если игрок не кликнул по игровому полю.
+function handleKeyDown(e){
+ const k=e.key.toLowerCase(), code=e.code;
+ const leftA=code==='KeyA'||k==='a'||k==='ф';
+ const rightD=code==='KeyD'||k==='d'||k==='в';
+ if(['arrowleft','arrowright',' '].includes(k)||leftA||rightD) e.preventDefault();
+ if(k==='arrowleft'){keys.left=true;keys.p2left=true;if(onlineMode&&!onlineIsHost)sendOnlineInput();}
+ if(leftA){keys.left=true;keys.p1left=true;if(onlineMode&&!onlineIsHost)sendOnlineInput();}
+ if(k==='arrowright'){keys.right=true;keys.p2right=true;if(onlineMode&&!onlineIsHost)sendOnlineInput();}
+ if(rightD){keys.right=true;keys.p1right=true;if(onlineMode&&!onlineIsHost)sendOnlineInput();}
+ if((k==='enter'||k===' ')&&!alive) reset();
+}
+function handleKeyUp(e){
+ const k=e.key.toLowerCase(), code=e.code;
+ const leftA=code==='KeyA'||k==='a'||k==='ф';
+ const rightD=code==='KeyD'||k==='d'||k==='в';
+ if(k==='arrowleft'){keys.left=false;keys.p2left=false;if(onlineMode&&!onlineIsHost)sendOnlineInput();}
+ if(leftA){keys.left=false;keys.p1left=false;if(onlineMode&&!onlineIsHost)sendOnlineInput();}
+ if(k==='arrowright'){keys.right=false;keys.p2right=false;if(onlineMode&&!onlineIsHost)sendOnlineInput();}
+ if(rightD){keys.right=false;keys.p1right=false;if(onlineMode&&!onlineIsHost)sendOnlineInput();}
+}
+window.addEventListener('keydown',handleKeyDown,{passive:false});
+window.addEventListener('keyup',handleKeyUp);
+window.addEventListener('blur',()=>{keys.left=keys.right=keys.p1left=keys.p1right=keys.p2left=keys.p2right=false;if(onlineMode&&!onlineIsHost)sendOnlineInput()});
+canvas.addEventListener('pointerdown',e=>{let r=canvas.getBoundingClientRect(),x=(e.clientX-r.left)/r.width*W;if(onlineMode&&!onlineIsHost){keys.left=x<W/2;keys.right=x>=W/2;sendOnlineInput()}else if(twoMode){let i=x<W/2?0:1,local=x-i*W/2;if(i===0){keys.p1left=local<W/4;keys.p1right=local>=W/4}else{keys.p2left=local<W/4;keys.p2right=local>=W/4}}else{keys.left=x<W/2;keys.right=x>=W/2}});
+canvas.addEventListener('pointerup',()=>{keys.left=keys.right=keys.p1left=keys.p1right=keys.p2left=keys.p2right=false;if(onlineMode&&!onlineIsHost)sendOnlineInput()});
+
+// Простое меню: магазин, инвентарь и настройки.
+const menuPanel=document.getElementById('menuPanel');
+const panelTitle=document.getElementById('panelTitle');
+const panelContent=document.getElementById('panelContent');
+function drawPreview(){
+ const c=document.getElementById('previewCanvas');if(!c)return;
+ const g=c.getContext('2d'),s=skins[selected],cam=camouflages[selectedCamouflage],t=performance.now()/500;
+ g.clearRect(0,0,150,100);g.save();g.translate(75,43);g.beginPath();g.ellipse(0,0,19,23,0,0,Math.PI*2);g.clip();g.fillStyle=s.body;g.fillRect(-20,-24,40,48);
+ for(let n=0;n<13;n++){g.fillStyle=cam.colors[n%cam.colors.length];g.beginPath();g.ellipse(-20+((n*17+Math.sin(t+n)*8+40)%40),-22+((n*23+Math.cos(t+n)*7+44)%44),4+(n%3)*2,3+(n%2)*2,t+n,0,Math.PI*2);g.fill()}
+ g.restore();g.fillStyle='#fff';g.font='bold 10px system-ui';g.textAlign='center';g.fillText(s.name+' · '+cam.name,75,83);
+}
+function openMenu(tab){
+ menuOpen=true;menuPanel.hidden=false;panelTitle.textContent=tab==='shop'?'🛒 Магазин':tab==='inventory'?'🎒 Инвентарь':tab==='two'?'👥 Мультиплеер':'⚙️ Настройки';
+ if(tab==='shop'){
+  panelContent.innerHTML='<div class="preview-box"><canvas id="previewCanvas" width="150" height="100"></canvas></div>';
+  panelContent.innerHTML+='<p class="menu-note">Монеты: 🪙 <b>'+coins+'</b><br>Играй и набирай очки, чтобы получать монеты после раунда.</p>';
+  panelContent.innerHTML+='<h3 style="margin:14px 0 4px">Скины персонажа</h3>';
+  skins.forEach((s,i)=>{
+   const owned=unlocked.includes(i);
+   const row=document.createElement('div');row.className='menu-item';
+   const info=document.createElement('div');info.innerHTML='<b>'+s.name+'</b><small>'+(owned?'Уже куплен':('Цена: 🪙 '+s.cost))+'</small>';
+   const btn=document.createElement('button');btn.className='action';btn.textContent=owned?'Куплено':'Купить';btn.disabled=owned||coins<s.cost;
+   btn.onclick=()=>{if(coins>=s.cost&&!unlocked.includes(i)){coins-=s.cost;unlocked.push(i);localStorage.setItem('pj_coins',coins);localStorage.setItem('pj_unlock',JSON.stringify(unlocked));openMenu('shop')}};
+   row.append(info,btn);panelContent.appendChild(row);
+  });
+  const bgHeading=document.createElement('h3');bgHeading.style.margin='16px 0 4px';bgHeading.textContent='Фоны';panelContent.appendChild(bgHeading);
+  backgrounds.forEach((bg,i)=>{
+   const owned=unlockedBackgrounds.includes(i);
+   const row=document.createElement('div');row.className='menu-item';
+   const info=document.createElement('div');info.innerHTML='<b>'+bg.name+'</b><small>'+(owned?'Уже куплен':('Цена: 🪙 '+bg.cost))+'</small>';
+   const btn=document.createElement('button');btn.className='action';btn.textContent=owned?'Куплено':'Купить';btn.disabled=owned||coins<bg.cost;
+   btn.onclick=()=>{if(coins>=bg.cost&&!unlockedBackgrounds.includes(i)){coins-=bg.cost;unlockedBackgrounds.push(i);localStorage.setItem('pj_coins',coins);localStorage.setItem('pj_bg_unlock',JSON.stringify(unlockedBackgrounds));openMenu('shop')}};
+   row.append(info,btn);panelContent.appendChild(row);
+  });
+  const ch=document.createElement('h3');ch.textContent='Анимированные камуфляжи';panelContent.appendChild(ch);
+  camouflages.forEach((cam,i)=>{const owned=unlockedCamouflages.includes(i),row=document.createElement('div');row.className='menu-item';const info=document.createElement('div');info.innerHTML='<b>'+cam.name+'</b><small>'+(owned?'Уже куплен':'Цена: 🪙 '+cam.cost)+'</small>';const btn=document.createElement('button');btn.className='action';btn.textContent=owned?'Куплено':'Купить';btn.disabled=owned||coins<cam.cost;btn.onclick=()=>{if(coins>=cam.cost&&!unlockedCamouflages.includes(i)){coins-=cam.cost;unlockedCamouflages.push(i);localStorage.setItem('pj_coins',coins);localStorage.setItem('pj_camo_unlock',JSON.stringify(unlockedCamouflages));openMenu('shop')}};row.append(info,btn);panelContent.appendChild(row)});
+ }else if(tab==='inventory'){
+  panelContent.innerHTML='<div class="preview-box"><canvas id="previewCanvas" width="150" height="100"></canvas></div>';
+  panelContent.innerHTML+='<p class="menu-note">Выбери скин персонажа или фон для игры.</p><h3 style="margin:12px 0 4px">Скины персонажа</h3>';
+  skins.forEach((s,i)=>{
+   if(!unlocked.includes(i))return;
+   const row=document.createElement('div');row.className='menu-item';
+   const info=document.createElement('div');info.innerHTML='<b>'+s.name+'</b><small>'+(selected===i?'Выбран':'Доступен')+'</small>';
+   const btn=document.createElement('button');btn.className='action';btn.textContent=selected===i?'Выбран':'Выбрать';btn.disabled=selected===i;
+   btn.onclick=()=>{selected=i;localStorage.setItem('pj_skin_selected',i);draw();openMenu('inventory')};row.append(info,btn);panelContent.appendChild(row);
+  });
+  const bgHeading=document.createElement('h3');bgHeading.style.margin='16px 0 4px';bgHeading.textContent='Фоны';panelContent.appendChild(bgHeading);
+  backgrounds.forEach((bg,i)=>{
+   if(!unlockedBackgrounds.includes(i))return;
+   const row=document.createElement('div');row.className='menu-item';
+   const info=document.createElement('div');info.innerHTML='<b>'+bg.name+'</b><small>'+(selectedBackground===i?'Выбран':'Доступен')+'</small>';
+   const btn=document.createElement('button');btn.className='action';btn.textContent=selectedBackground===i?'Выбран':'Выбрать';btn.disabled=selectedBackground===i;
+   btn.onclick=()=>{selectedBackground=i;localStorage.setItem('pj_bg_selected',i);draw();openMenu('inventory')};
+   row.append(info,btn);panelContent.appendChild(row);
+  });
+  const ch=document.createElement('h3');ch.textContent='Камуфляжи';panelContent.appendChild(ch);
+  camouflages.forEach((cam,i)=>{if(!unlockedCamouflages.includes(i))return;const row=document.createElement('div');row.className='menu-item';const info=document.createElement('div');info.innerHTML='<b>'+cam.name+'</b><small>'+(selectedCamouflage===i?'Выбран':'Доступен')+'</small>';const btn=document.createElement('button');btn.className='action';btn.textContent=selectedCamouflage===i?'Выбран':'Выбрать';btn.disabled=selectedCamouflage===i;btn.onclick=()=>{selectedCamouflage=i;localStorage.setItem('pj_camo_selected',i);draw();openMenu('inventory')};row.append(info,btn);panelContent.appendChild(row)});
+ }else if(tab==='two'){
+  panelContent.innerHTML='<p class="menu-note"><b>Онлайн на 4 игрока</b><br>Создай комнату и отправь её код друзьям. Если за 60 секунд не соберутся 4 человека, свободные места займут боты.</p>'+
+   '<div class="menu-item"><div><b>🌐 Создать онлайн-комнату</b><small>Ты будешь игроком №1</small></div><button class="action" id="createOnline">Создать</button></div>'+
+   '<div class="menu-item" style="display:block"><b>🔑 Подключиться по коду</b><div style="display:flex;gap:8px;margin-top:7px"><input id="joinRoomCode" maxlength="6" placeholder="КОД КОМНАТЫ" style="min-width:0;flex:1;padding:9px;border-radius:9px;border:1px solid #52647e;background:#101d30;color:white;text-transform:uppercase"><button class="action" id="joinOnline">Войти</button></div></div>'+
+   '<div id="onlineRoomPanel" class="menu-note" style="padding:10px;margin:8px 0;background:#263852;border-radius:10px"><b>Комната не создана</b><br>Для настоящей игры всем участникам нужно открыть эту игру с доступом к интернету.</div>'+
+   '<div class="menu-item"><div><b>🤖 Против бота</b><small>Локальная игра против компьютера</small></div><button class="action" id="startBots">Играть</button></div>'+
+   '<div class="menu-item"><div><b>👥 На двоих</b><small>Два игрока за одним компьютером</small></div><button class="action" id="startTwo">Играть</button></div>';
+  document.getElementById('createOnline').onclick=createOnlineRoom;
+  document.getElementById('joinOnline').onclick=()=>joinOnlineRoom(document.getElementById('joinRoomCode').value);
+  document.getElementById('startBots').onclick=resetBots;document.getElementById('startTwo').onclick=()=>{closeOnline();resetTwo()};
+ }else{
+  panelContent.innerHTML='';
+  const sound=document.createElement('div');sound.className='setting-row';
+  const label=document.createElement('span');label.textContent='Звуковые эффекты';
+  const toggle=document.createElement('button');toggle.className='action';toggle.textContent=soundOn?'Включены':'Выключены';
+  toggle.onclick=()=>{soundOn=!soundOn;localStorage.setItem('pj_sound',soundOn?'on':'off');toggle.textContent=soundOn?'Включены':'Выключены'};
+  sound.append(label,toggle);panelContent.appendChild(sound);
+  const help=document.createElement('p');help.className='menu-note';help.textContent='Управление: ← → или A / D. Прыжок выполняется автоматически. Рекорд сохраняется отдельно.';panelContent.appendChild(help);
+ }
+ if(tab==='shop'||tab==='inventory')drawPreview();
+}
+document.querySelectorAll('.menu-nav button').forEach(b=>b.addEventListener('click',()=>openMenu(b.dataset.tab)));
+document.getElementById('closeMenu').onclick=()=>{menuPanel.hidden=true;menuOpen=false;last=0};
+draw();
+})();
+</script>
+</body></html>
